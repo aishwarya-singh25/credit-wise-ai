@@ -1,0 +1,35 @@
+[project]
+name = "creditwise-ai-backend"
+version = "0.1.0"
+description = "CreditWise AI backend: RAG conversational credit card advisor + admin API"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
+    "alembic>=1.13",
+    "pgvector>=0.3.6",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "anthropic>=0.40",
+    "openai>=1.55",
+    "httpx>=0.27",
+    "python-jose[cryptography]>=3.3",
+    "passlib[bcrypt]>=1.7.4",
+    "python-multipart>=0.0.12",
+    "websockets>=13.1",
+    "webrtcvad>=2.0.10",
+    "numpy>=1.26",
+    "sse-starlette>=2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.7",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

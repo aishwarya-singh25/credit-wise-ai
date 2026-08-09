@@ -9,6 +9,21 @@ below.
 
 ## Status: initial full-stack scaffold complete, not yet run against live API keys/DB
 
+## Done (2026-08-09, later same day) — model routing changes
+
+- **Main chat agent switched to OpenAI `gpt-4o-mini`** for cost (see DECISIONS.md §10). Added
+  `app/agent/openai_client.py` (same `system`/`messages` interface as the existing
+  `app/agent/claude_client.py`, so the orchestrator is provider-agnostic); the orchestrator's
+  generation call now imports from it instead of `claude_client`. Added `openai_chat_model`
+  (default `"gpt-4o-mini"`) to `Settings` and removed the now-unused `anthropic_chat_model`.
+- **Anthropic-unavailable fallback**: `app/agent/claude_client.complete_json` — the shared
+  entrypoint the input guardrail, output guardrail, and LLM-judge all call through — now falls
+  back to OpenAI `gpt-4o-mini` if `ANTHROPIC_API_KEY` isn't set, or if the Anthropic call
+  itself raises (auth error, rate limit, outage). See DECISIONS.md §11.
+- **Not yet re-verified**: per explicit instruction, skipped re-running the venv install /
+  pytest / import-check pass this round since more changes are coming in the same session —
+  do this before merging (see Next Steps).
+
 ## Done (as of 2026-08-09)
 
 ### Backend (`backend/`)
@@ -89,6 +104,13 @@ below.
 ---
 
 ## Next Steps
+
+### Immediate — before merging the model-routing branch
+- Re-run the verification pass skipped above: reinstall backend deps in a clean venv, run
+  `pytest`, and confirm `app.main` still imports cleanly (the OpenAI-fallback code path in
+  `claude_client.complete_json` in particular hasn't been exercised by a test yet).
+- Consider adding a unit test for the Anthropic → OpenAI fallback itself (e.g. mock Anthropic
+  to raise, assert `complete_json` still returns a parsed result via the OpenAI path).
 
 ### Immediate — first live run
 1. `cp .env.example .env` and fill in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,

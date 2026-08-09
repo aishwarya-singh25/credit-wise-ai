@@ -32,12 +32,16 @@ class Settings(BaseSettings):
     admin_seed_password: str = "change-me-in-env"
 
     # --- LLM providers ---
+    # The main chat agent runs on OpenAI gpt-4o-mini for cost (see
+    # DECISIONS.md §10). Anthropic is kept for the guardrail classifiers and
+    # the LLM-judge, where the call volume is lower and stricter
+    # instruction-following matters more than raw cost.
     anthropic_api_key: str = ""
-    anthropic_chat_model: str = "claude-opus-5"
     anthropic_guardrail_model: str = "claude-fable-5"
     anthropic_judge_model: str = "claude-opus-5"
 
     openai_api_key: str = ""
+    openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_embedding_dims: int = 1536
     openai_stt_model: str = "whisper-1"

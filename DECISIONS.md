@@ -205,3 +205,58 @@ diluting relevance and burning more context-window budget per retrieved chunk. F
 chunking means a fee-specific question retrieves fee-specific chunks across multiple
 candidate cards, which is both more precise and cheaper. The trade-off is more chunks to
 embed/store per card (~5x), which was judged negligible at this dataset size.
+
+---
+
+## 10. Main chat model: switched to OpenAI gpt-4o-mini
+
+**Decision: the main conversational agent (the streamed advisor replies the user actually
+talks to) runs on OpenAI `gpt-4o-mini` (`app/agent/openai_client.py`), not Claude.**
+
+Options considered:
+- **OpenAI gpt-4o-mini (chosen)** — the highest-volume LLM call in the product (every user
+  turn, potentially up to 20 per conversation) on a materially cheaper model.
+- Keep the original Claude model for chat (as built initially, see the now-superseded
+  "Anthropic + OpenAI + ElevenLabs" call in §2) — better reasoning ceiling, but at a per-turn
+  cost that doesn't fit this product's affordability target given how often this call fires.
+
+**Why chosen over the alternative:** this was a direct, explicit user requirement
+("ensure openai 4o mini model is being used for chatting as that is affordable") — the chat
+turn is by far the most frequently invoked LLM call in the system (every message, both
+directions, vs. guardrails/judge which run once or twice per conversation), so it's where
+model cost matters most. Anthropic is kept for the guardrail classifiers and the LLM-judge
+(§8, §11 below), where call volume is much lower and strict instruction-following on a
+constrained JSON-output task matters more than raw cost. The provider-wrapper pattern
+established in §2 (`app/agent/claude_client.py`, now joined by `app/agent/openai_client.py`
+with a matching `system`/`messages` signature) meant this swap was a two-line change in
+`app/agent/orchestrator.py` — the orchestrator itself doesn't know or care which provider is
+generating the reply.
+
+---
+
+## 11. Anthropic-unavailable fallback: OpenAI gpt-4o-mini
+
+**Decision: if Anthropic is unavailable — no `ANTHROPIC_API_KEY` configured, or the API call
+itself fails (auth error, rate limit, outage) — the guardrail classifiers and the LLM-judge
+transparently fall back to OpenAI gpt-4o-mini instead of failing outright.**
+
+Options considered:
+- **Fall back to OpenAI gpt-4o-mini (chosen)** — implemented once, centrally, in
+  `app/agent/claude_client.complete_json` (the single entrypoint both guardrails and the judge
+  call through), so no per-caller logic is needed.
+- Let Anthropic failures propagate — simpler, but combined with the guardrails' existing
+  fail-open-on-malformed-JSON behavior (§8), an Anthropic outage would either silently disable
+  guardrails (bad) or hard-fail chat turns entirely (worse), depending on where the exception
+  surfaced.
+- Retry Anthropic with backoff instead of switching providers — doesn't help when the root
+  cause is a missing/invalid API key rather than a transient failure, which is the more likely
+  case during development/deployment.
+
+**Why chosen over the alternatives:** with the main chat agent already running on OpenAI
+(§10), the app already depends on an OpenAI key being present and working — so falling back to
+a provider the app already requires, rather than introducing a new failure mode, costs nothing
+extra operationally. This keeps guardrails and judge scoring functioning (in "OpenAI-only"
+mode) even if Anthropic credentials are never configured at all, which is a reasonable
+deployment shape for a cost-conscious setup. The fallback only engages when Anthropic is
+actually unavailable — it doesn't change guardrail/judge behavior at all when both providers
+are configured and healthy.

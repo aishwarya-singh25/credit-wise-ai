@@ -7,7 +7,51 @@ below.
 
 ---
 
-## Status: initial full-stack scaffold complete, not yet run against live API keys/DB
+## Status: running end-to-end locally (Postgres + backend + frontend), first live text
+conversation confirmed working through the full pipeline (RAG retrieval → OpenAI gpt-4o-mini
+generation → output guardrail). Voice, the harmful-input guardrail path, the 20-turn cap, and
+the admin dashboard still need a live pass — see Next Steps.
+
+## Done (2026-08-13/14) — first live run-through, three real bugs found and fixed
+
+Walked a user through setting up Docker, a Python venv, Postgres, and running the backend +
+frontend locally for the first time, then debugged a live 500 and a live frontend hang
+end-to-end (backend logs, browser DevTools Network/Console, then targeted debug logging in the
+actual hook). All three bugs below are written up in detail in DECISIONS.md §12.
+
+- **Fixed**: `passlib`/`bcrypt>=4.1` incompatibility that crashed admin-account seeding
+  (`ValueError: password cannot be longer than 72 bytes`) on any password, short or long. Pinned
+  `bcrypt<4.1` in `requirements.txt`/`pyproject.toml`.
+- **Fixed**: `Settings.env_file=".env"` was a relative path resolved against the process's
+  working directory, not the repo root — silently found nothing (no error) whenever `uvicorn`/
+  `alembic`/the seed script were run from `backend/` (the normal, documented way to run them),
+  so `OPENAI_API_KEY` etc. read as unset even after being filled in correctly. Fixed
+  `app/core/config.py` to anchor `env_file` to its own file location instead of `cwd`.
+- **Fixed**: the chat UI hung forever on `…` for every message, despite the backend logging a
+  real `200 OK`. Root cause: `useChatStream.ts` split SSE events on `"\n\n"`, but
+  `sse-starlette`/uvicorn emits `\r\n\r\n` — the split never matched, so the whole reply piled
+  up in an internal buffer and was silently dropped when the stream closed. Fixed by
+  normalizing `\r\n` → `\n` right after decoding each chunk, before splitting.
+- Live-verified after the fixes: session creation, a real multi-turn text message through the
+  full RAG + guardrail + gpt-4o-mini pipeline, and streamed rendering in the actual browser UI
+  all confirmed working.
+- Re-ran the automated checks after all fixes above: `pytest` (9/9 passing), `app.main` import
+  check, and frontend `tsc -b` — all clean.
+
+## Done (2026-08-09, later same day) — model routing changes
+
+- **Main chat agent switched to OpenAI `gpt-4o-mini`** for cost (see DECISIONS.md §10). Added
+  `app/agent/openai_client.py` (same `system`/`messages` interface as the existing
+  `app/agent/claude_client.py`, so the orchestrator is provider-agnostic); the orchestrator's
+  generation call now imports from it instead of `claude_client`. Added `openai_chat_model`
+  (default `"gpt-4o-mini"`) to `Settings` and removed the now-unused `anthropic_chat_model`.
+- **Anthropic-unavailable fallback**: `app/agent/claude_client.complete_json` — the shared
+  entrypoint the input guardrail, output guardrail, and LLM-judge all call through — now falls
+  back to OpenAI `gpt-4o-mini` if `ANTHROPIC_API_KEY` isn't set, or if the Anthropic call
+  itself raises (auth error, rate limit, outage). See DECISIONS.md §11.
+- **Not yet re-verified**: per explicit instruction, skipped re-running the venv install /
+  pytest / import-check pass this round since more changes are coming in the same session —
+  do this before merging (see Next Steps).
 
 ## Done (as of 2026-08-09)
 
@@ -90,17 +134,24 @@ below.
 
 ## Next Steps
 
-### Immediate — first live run
-1. `cp .env.example .env` and fill in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-   `ELEVENLABS_API_KEY`, a real `JWT_SECRET`, and admin credentials.
-2. `docker compose up --build`, then `docker compose exec backend python -m app.seed.seed_cards`.
-3. Manually run through: a multi-turn text conversation (confirm streaming works, citations
-   show up, hard-stops at 20 exchanges); a deliberately harmful test input (confirm refusal +
-   guardrail log); a voice conversation end-to-end (mic → transcript → streamed reply audio);
-   the admin dashboard (metrics populate, conversation detail shows citations/guardrails/judge
-   score).
-4. Fix whatever that live pass surfaces — this is the first time the app runs against real
-   models, so treat the plan above as a hypothesis, not a guarantee.
+### Immediate — before merging the `feat/openai-4o-mini-chat` branch
+- Add regression tests for the two bugs most likely to silently recur:
+  - A test that feeds `useChatStream`'s parser a `\r\n\r\n`-separated SSE payload and asserts
+    it extracts events correctly (guards against the CRLF bug recurring, e.g. if the backend's
+    SSE library changes).
+  - A test (or at least a manual note) confirming `Settings` loads `.env` correctly when
+    invoked from a directory other than the repo root.
+- Consider a unit test for the Anthropic → OpenAI fallback itself (mock Anthropic to raise,
+  assert `complete_json` still returns a parsed result via the OpenAI path) — still not covered.
+
+### Remaining live-run checks (partially done — see Status)
+- ✅ Multi-turn text conversation with streaming — confirmed working in the browser.
+- ⬜ Deliberately harmful test input → confirm refusal message + a `guardrail_events` row.
+- ⬜ Hit the 20-exchange cap and confirm the server-side hard stop + wrap-up message.
+- ⬜ Voice conversation end-to-end (mic → transcript → streamed reply audio) — unexercised so
+  far; this is the most complex, least-tested piece of the stack (see DECISIONS.md §6).
+- ⬜ Admin dashboard: log in, confirm metrics populate, open a conversation detail and confirm
+  citations/guardrail flags/judge score all render correctly against real data.
 
 ### Near-term feature gaps
 - **Admin card management UI**: the backend only exposes read access to cards

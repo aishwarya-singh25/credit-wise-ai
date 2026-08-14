@@ -15,7 +15,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.claude_client import stream_complete
+from app.agent.openai_client import stream_complete
 from app.agent.prompts import ADVISOR_SYSTEM_PROMPT
 from app.core.config import settings
 from app.db.models import Conversation, GuardrailEvent, Message, MessageCitation

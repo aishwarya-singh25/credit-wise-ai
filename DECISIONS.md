@@ -205,3 +205,111 @@ diluting relevance and burning more context-window budget per retrieved chunk. F
 chunking means a fee-specific question retrieves fee-specific chunks across multiple
 candidate cards, which is both more precise and cheaper. The trade-off is more chunks to
 embed/store per card (~5x), which was judged negligible at this dataset size.
+
+---
+
+## 10. Main chat model: switched to OpenAI gpt-4o-mini
+
+**Decision: the main conversational agent (the streamed advisor replies the user actually
+talks to) runs on OpenAI `gpt-4o-mini` (`app/agent/openai_client.py`), not Claude.**
+
+Options considered:
+- **OpenAI gpt-4o-mini (chosen)** — the highest-volume LLM call in the product (every user
+  turn, potentially up to 20 per conversation) on a materially cheaper model.
+- Keep the original Claude model for chat (as built initially, see the now-superseded
+  "Anthropic + OpenAI + ElevenLabs" call in §2) — better reasoning ceiling, but at a per-turn
+  cost that doesn't fit this product's affordability target given how often this call fires.
+
+**Why chosen over the alternative:** this was a direct, explicit user requirement
+("ensure openai 4o mini model is being used for chatting as that is affordable") — the chat
+turn is by far the most frequently invoked LLM call in the system (every message, both
+directions, vs. guardrails/judge which run once or twice per conversation), so it's where
+model cost matters most. Anthropic is kept for the guardrail classifiers and the LLM-judge
+(§8, §11 below), where call volume is much lower and strict instruction-following on a
+constrained JSON-output task matters more than raw cost. The provider-wrapper pattern
+established in §2 (`app/agent/claude_client.py`, now joined by `app/agent/openai_client.py`
+with a matching `system`/`messages` signature) meant this swap was a two-line change in
+`app/agent/orchestrator.py` — the orchestrator itself doesn't know or care which provider is
+generating the reply.
+
+---
+
+## 11. Anthropic-unavailable fallback: OpenAI gpt-4o-mini
+
+**Decision: if Anthropic is unavailable — no `ANTHROPIC_API_KEY` configured, or the API call
+itself fails (auth error, rate limit, outage) — the guardrail classifiers and the LLM-judge
+transparently fall back to OpenAI gpt-4o-mini instead of failing outright.**
+
+Options considered:
+- **Fall back to OpenAI gpt-4o-mini (chosen)** — implemented once, centrally, in
+  `app/agent/claude_client.complete_json` (the single entrypoint both guardrails and the judge
+  call through), so no per-caller logic is needed.
+- Let Anthropic failures propagate — simpler, but combined with the guardrails' existing
+  fail-open-on-malformed-JSON behavior (§8), an Anthropic outage would either silently disable
+  guardrails (bad) or hard-fail chat turns entirely (worse), depending on where the exception
+  surfaced.
+- Retry Anthropic with backoff instead of switching providers — doesn't help when the root
+  cause is a missing/invalid API key rather than a transient failure, which is the more likely
+  case during development/deployment.
+
+**Why chosen over the alternatives:** with the main chat agent already running on OpenAI
+(§10), the app already depends on an OpenAI key being present and working — so falling back to
+a provider the app already requires, rather than introducing a new failure mode, costs nothing
+extra operationally. This keeps guardrails and judge scoring functioning (in "OpenAI-only"
+mode) even if Anthropic credentials are never configured at all, which is a reasonable
+deployment shape for a cost-conscious setup. The fallback only engages when Anthropic is
+actually unavailable — it doesn't change guardrail/judge behavior at all when both providers
+are configured and healthy.
+
+---
+
+## 12. Bug fixes found during the first live run-through
+
+Getting the app running end-to-end for the first time (real Postgres, real API keys, real
+browser) surfaced three real bugs that unit tests and import checks hadn't caught, since none
+of them exercise a live database, a live bcrypt hash, or a live browser `fetch` stream. Recorded
+here rather than just in commit messages, because each one reflects a class of bug worth
+watching for elsewhere in the codebase too.
+
+**12.1 — `passlib` + `bcrypt>=4.1` incompatibility.** Seeding the admin account crashed with
+`ValueError: password cannot be longer than 72 bytes` on a short, ordinary password. Root
+cause: `passlib` (unmaintained since 2020) does an internal self-test with a long dummy string
+that assumes bcrypt silently truncates passwords over 72 bytes — behavior `bcrypt` 4.1 removed.
+**Fix:** pinned `bcrypt<4.1` in `requirements.txt`/`pyproject.toml`. This is a workaround, not a
+real fix — the underlying incompatibility is in `passlib` itself. Revisit if `passlib` gets a
+compatible release, or consider replacing it with a direct `bcrypt` call if this recurs.
+
+**12.2 — `Settings.env_file` resolved against the wrong directory.** `.env` lives at the repo
+root (matching `README.md`/`.env.example`), but `app/core/config.py` pointed
+`SettingsConfigDict(env_file=".env")` — a **relative** path, resolved against whatever
+directory the process happens to be launched from. Every documented way of running the backend
+(`uvicorn` from `backend/`, `alembic` from `backend/`, `python -m app.seed.seed_cards` from
+`backend/`) is run from `backend/`, not the repo root — so it was silently looking for
+`backend/.env`, finding nothing, and falling back to empty-string defaults with **no error**,
+which is what made this so easy to run into: `OPENAI_API_KEY` read as unset even after being
+correctly filled in at the repo root. **Fix:** anchor the `.env` path to `config.py`'s own file
+location (`Path(__file__).resolve().parents[3] / ".env"`) instead of `cwd`, so it resolves
+correctly regardless of where a command is launched from. Doesn't affect Docker, where env vars
+come from `docker-compose`'s `env_file:`/`environment:` directives directly into the process
+environment rather than through this file lookup at all.
+
+**12.3 — SSE line-ending mismatch broke frontend streaming entirely.** The chat UI would send a
+message and the assistant bubble would sit on the `…` placeholder forever, even though the
+backend logged a real `200 OK` for the request. Root cause: `useChatStream.ts` parsed SSE event
+boundaries with `buffer.split("\n\n")`, but `sse-starlette` (over uvicorn, on this stack) emits
+`\r\n\r\n` as the blank-line separator between events — a plain-`\n\n` split never matched a
+single event boundary, so every chunk just accumulated in `buffer` indefinitely and was
+silently discarded once the stream closed (`if (done) break;` with no flush of the remaining
+buffer). This is a good example of a bug that's invisible to `curl`-based testing (the terminal
+happily displays `\r\n` as a normal line break) and only shows up against a real browser
+`fetch()` reader, which treats it as literal bytes. **Fix:** normalize `\r\n` → `\n` immediately
+after decoding each chunk, before splitting — the SSE spec permits `\r\n`, `\r`, or `\n` as line
+terminators, so normalizing at the point of decode is the robust fix rather than guessing which
+one a given server/library combination will emit.
+
+**Process note:** all three were found by actually running the full stack end-to-end (local
+Postgres, real keys, real browser) rather than by code review — a reminder that this project's
+test suite (guardrail logic, RAG chunking) intentionally mocks out LLM calls and never touches
+a live DB or browser, so it can't catch this category of bug. Worth doing a live run-through
+like this again after any change to `config.py`, auth/password handling, or the SSE streaming
+path specifically.

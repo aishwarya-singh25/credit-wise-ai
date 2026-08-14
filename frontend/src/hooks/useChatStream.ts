@@ -58,7 +58,12 @@ export function useChatStream(conversationId: string | null) {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+          // Normalize line endings before splitting: the SSE spec permits
+          // \r\n, \r, or \n as line terminators, and this server (sse-starlette
+          // over uvicorn) sends \r\n — splitting on a literal "\n\n" never
+          // matched, so the whole reply just piled up in `buffer` forever and
+          // got silently dropped when the stream closed.
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
 
           const events = buffer.split("\n\n");
           buffer = events.pop() ?? "";

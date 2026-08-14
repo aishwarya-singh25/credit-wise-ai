@@ -313,3 +313,51 @@ test suite (guardrail logic, RAG chunking) intentionally mocks out LLM calls and
 a live DB or browser, so it can't catch this category of bug. Worth doing a live run-through
 like this again after any change to `config.py`, auth/password handling, or the SSE streaming
 path specifically.
+
+---
+
+## 13. Production deployment target: Render
+
+**Decision: Render, via a Blueprint (`render.yaml`) provisioning three services — a free
+Postgres database, and the backend/frontend deployed from their existing Dockerfiles.**
+
+§4 deliberately deferred this until the app was built and validated locally; that validation
+happened (first live run-through, §12), so this is the point where a real target got picked.
+
+Options considered:
+- **Render (chosen)** — Docker-native (deploys straight from `backend/Dockerfile` and
+  `frontend/Dockerfile`, no separate prod build system), supports long-lived WebSocket
+  connections (required for the voice pipeline, `app/voice/ws_handler.py` — rules out
+  serverless/edge platforms), managed Postgres with the `pgvector` extension available
+  (`CREATE EXTENSION vector`, no schema changes needed for the existing `vector(1536)` +
+  HNSW-indexed `card_chunks` table). Free tier available for both the DB and both web services.
+- **Railway** — near-identical fit (Docker-native, WebSocket support, pgvector via managed
+  Postgres); not chosen only because Render's Blueprint format and docs were the more direct
+  path from the existing Dockerfiles, not because of any real technical gap. A reasonable
+  swap if preferred.
+- **AWS/GCP/Azure** — more control and scale headroom, but real setup cost (VPC, a
+  pgvector-capable managed Postgres, container hosting, secrets manager) before a single
+  request is served — not worth it for a project whose current goal is to learn the deployment
+  process itself, not to size for production traffic.
+
+**Free-tier tradeoff, explicit:** Render's free Postgres expires 30 days after creation (14-day
+grace period, then deletion); free web services spin down after 15 minutes idle (~30–60s cold
+start on the next request). Accepted deliberately — this deployment's purpose is learning
+Docker/deployment mechanics, not staying up continuously, so recreating + re-seeding the DB
+when it expires is a fine tradeoff against the $6/mo minimum for a persistent Render Postgres
+instance. Revisit if this ever needs to stay up for real users.
+
+**Code change this required:** the frontend previously hardcoded same-origin `/api` for REST
+calls and the WebSocket, relying on a proxy sitting in front of both services (true in dev via
+Vite's proxy, and implicitly in Docker Compose). Render deploys the frontend and backend as two
+separate services with two separate URLs, so this became configurable via
+`VITE_API_BASE_URL`/`WS_BASE` (new `frontend/src/api/config.ts`), falling back to the old
+same-origin behavior when unset — local dev and Docker Compose are unaffected.
+
+**Not obviously encodable in the Blueprint:** Render's `fromService` env var references don't
+expose a service's full public HTTPS URL (only private-network `host`/`port`), so
+`CORS_ORIGINS` (backend) and `VITE_API_BASE_URL` (frontend) couldn't be wired automatically
+between the two services. They're `sync: false` in `render.yaml` instead — Render prompts for
+them once at Blueprint creation — relying on the fact that Render derives each service's URL
+from its `name` in the Blueprint, so the values are predictable in advance of either service
+actually existing. See `README.md` "Deploying to production" for the full walkthrough.

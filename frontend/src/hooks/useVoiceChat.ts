@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAudioPlayer } from "./useAudioPlayer";
+import { WS_BASE } from "../api/config";
 
 // Captures the mic, downsamples to 16kHz mono PCM16 (matching the backend's
 // VAD frame format), streams it over a WebSocket, and plays back TTS audio
@@ -46,8 +47,7 @@ export function useVoiceChat(conversationId: string | null) {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${protocol}://${window.location.host}/api/chat/${conversationId}/voice`);
+      const ws = new WebSocket(`${WS_BASE}/chat/${conversationId}/voice`);
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
 

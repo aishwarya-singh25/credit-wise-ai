@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { Citation } from "../api/client";
+import { API_BASE } from "../api/config";
 
 // The chat endpoint streams Server-Sent Events over a POST request, so we
 // can't use the browser EventSource API (GET-only) — instead we read the
@@ -43,7 +44,7 @@ export function useChatStream(conversationId: string | null) {
       abortRef.current = controller;
 
       try {
-        const res = await fetch(`/api/chat/${conversationId}/message`, {
+        const res = await fetch(`${API_BASE}/chat/${conversationId}/message`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ content }),

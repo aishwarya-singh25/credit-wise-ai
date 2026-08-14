@@ -1,0 +1,66 @@
+# Render Blueprint — deploys CreditWise AI as three services: a free Postgres
+# database (pgvector enabled manually post-create, see README "Deploying to
+# production"), the FastAPI backend, and the frontend, each from the same
+# Dockerfiles already used for local Docker Compose (backend/Dockerfile,
+# frontend/Dockerfile) — no separate "prod" build config to maintain.
+#
+# Vars marked `sync: false` aren't stored here; Render prompts for them once
+# when the blueprint is first applied. See render.yaml docs:
+# https://render.com/docs/blueprint-spec
+
+databases:
+  - name: creditwise-db
+    plan: free
+    databaseName: creditwise
+    user: creditwise
+
+services:
+  - type: web
+    name: creditwise-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    # Runs once per deploy, after the image builds and before traffic is
+    # switched to it — same ordering as docker-compose.yml's
+    # "alembic upgrade head && uvicorn ...", just as a first-class deploy
+    # step instead of baked into the start command.
+    preDeployCommand: alembic upgrade head
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: creditwise-db
+          property: connectionString
+      - key: APP_ENV
+        value: production
+      # Must be a JSON array string, e.g. ["https://creditwise-frontend.onrender.com"]
+      # — matches how Settings.cors_origins (backend/app/core/config.py) parses
+      # a list[str] from an env var. Set this once you know the frontend's
+      # actual Render URL (see README).
+      - key: CORS_ORIGINS
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_SEED_EMAIL
+        sync: false
+      - key: ADMIN_SEED_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+
+  - type: web
+    name: creditwise-frontend
+    runtime: docker
+    plan: free
+    dockerfilePath: frontend/Dockerfile
+    dockerContext: frontend
+    envVars:
+      # Build-time var (see frontend/src/api/config.ts) — the backend's
+      # public Render URL, e.g. https://creditwise-backend.onrender.com.
+      # Needed before the first build; Render prompts for it once.
+      - key: VITE_API_BASE_URL
+        sync: false

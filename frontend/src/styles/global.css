@@ -13,6 +13,47 @@
   --success: #1c8a4b;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  --focus-ring: 0 0 0 3px rgba(47, 111, 235, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --surface: #1c1f26;
+    --border: #2c303a;
+    --text: #e8eaed;
+    --text-muted: #9aa1ac;
+    --primary: #5b8cf5;
+    --primary-hover: #7ba0f7;
+    --danger: #f27171;
+    --danger-bg: #3a1f1f;
+    --warning: #e0b34d;
+    --warning-bg: #3a3120;
+    --success: #4fbf78;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --focus-ring: 0 0 0 3px rgba(91, 140, 245, 0.45);
+  }
+
+  .msg-bubble--assistant {
+    background: #262a33;
+  }
+
+  .citation-chip {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .citation-panel {
+    background: #20232b;
+  }
+
+  .score-bar__track,
+  .badge--neutral {
+    background: #2a2e37;
+  }
+
+  .banner--info {
+    background: #1f2a3f;
+  }
 }
 
 * {
@@ -24,6 +65,19 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light dark;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 6px;
+}
+
+button,
+input {
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease,
+    opacity 0.15s ease;
 }
 
 h1, h2 {
@@ -75,6 +129,7 @@ h1, h2 {
   cursor: pointer;
   font-weight: 500;
   color: var(--text-muted);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .mode-toggle__btn--active {
@@ -132,6 +187,89 @@ h1, h2 {
   background: #f0f2f5;
   color: var(--text);
   border-bottom-left-radius: 4px;
+}
+
+.msg-row--enter {
+  animation: msg-in 0.18s ease-out;
+}
+
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-row--enter {
+    animation: none;
+  }
+}
+
+.typing-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.typing-indicator span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+
+.typing-indicator span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-indicator span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.chat-window__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: auto;
+  padding: 24px 0;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .msg-flag {
@@ -320,8 +458,14 @@ button {
   writing-mode: vertical-rl;
 }
 
+.table-scroll {
+  overflow-x: auto;
+  border-radius: var(--radius);
+}
+
 .conversations-table {
   width: 100%;
+  min-width: 640px;
   border-collapse: collapse;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -574,5 +718,49 @@ button {
 @media (max-width: 720px) {
   .detail-grid {
     grid-template-columns: 1fr;
+  }
+
+  .chat-window {
+    max-height: 50vh;
+    min-height: 320px;
+    padding: 14px;
+  }
+
+  .mic-button {
+    padding: 12px 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: 16px 14px 40px;
+  }
+
+  .chat-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .mode-toggle {
+    align-self: stretch;
+  }
+
+  .mode-toggle__btn {
+    flex: 1;
+    text-align: center;
+  }
+
+  .msg-bubble {
+    max-width: 88%;
+  }
+
+  .chat-input-row input {
+    padding: 10px 12px;
+  }
+
+  .admin-header {
+    flex-direction: column;
+    gap: 10px;
   }
 }

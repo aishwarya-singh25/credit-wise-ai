@@ -1,11 +1,10 @@
-// Thin fetch wrapper: same-origin `/api` (proxied to the backend by Vite in
-// dev, and by whatever reverse proxy fronts both services in prod), always
-// sending cookies for the admin session.
-
-const BASE = "/api";
+// Thin fetch wrapper: talks to API_BASE (same-origin "/api" in dev/Docker
+// Compose, or the deployed backend's URL in production — see api/config.ts),
+// always sending cookies for the admin session.
+import { API_BASE } from "./config";
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,

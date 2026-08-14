@@ -30,8 +30,9 @@ docker-compose.yml   Postgres (pgvector) + backend + frontend, for local dev
   view showing the transcript, which knowledge snippets answered each message, guardrail
   events, and the judge's score + reasoning.
 
-See `DECISIONS.md` for the reasoning behind these choices, and `PROGRESS.md` for current
-status and known next steps.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a full technical walkthrough (system topology,
+the text/voice turn pipelines, and the data model, with diagrams), `DECISIONS.md` for the
+reasoning behind these choices, and `PROGRESS.md` for current status and known next steps.
 
 ## Prerequisites
 
@@ -134,6 +135,51 @@ Edit `backend/app/seed/data/cards.json` and re-run the seed script — it's idem
 (wipes and reloads `credit_cards`/`card_chunks` each run, including re-embedding). For
 ongoing catalog maintenance beyond the seed file, the admin API exposes basic card read
 access at `/api/admin/cards` as a foundation for a future admin CRUD UI.
+
+## Deploying to production (Render)
+
+`render.yaml` at the repo root is a [Render Blueprint](https://render.com/docs/blueprint-spec)
+that provisions three services from the same Dockerfiles used locally — no separate prod build
+config to maintain: a free Postgres database, the backend (`backend/Dockerfile`), and the
+frontend (`frontend/Dockerfile`).
+
+1. **Push this repo to GitHub** (if it isn't already) — Render deploys from a connected repo,
+   not a local upload.
+2. **Sign up / log into [Render](https://render.com/)**, ideally via GitHub OAuth — one account
+   covers the database and both services, no separate Postgres registration needed.
+3. **New → Blueprint**, connect the repo. Render reads `render.yaml` and shows the three
+   services it's about to create.
+4. **Fill in the prompted secrets** (marked `sync: false` in `render.yaml` — Render asks for
+   these once, at creation, rather than storing them in the file):
+   - `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` — your real keys
+   - `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` — the admin dashboard login you want in prod
+   - `CORS_ORIGINS` — the frontend's URL, as a JSON array string:
+     `["https://creditwise-frontend.onrender.com"]`
+   - `VITE_API_BASE_URL` — the backend's URL: `https://creditwise-backend.onrender.com`
+
+   Neither service exists yet at this point, but Render derives each service's URL from its
+   `name` in `render.yaml`, so the values above are predictable in advance. (If either name is
+   already taken account-wide, Render suffixes it — check the actual assigned URL after step 5
+   and update these two vars + redeploy if it differs.)
+5. **Apply the blueprint.** Render provisions the database, then builds and deploys both
+   services. The backend's `preDeployCommand` (`alembic upgrade head`) runs automatically on
+   every deploy, same ordering as `docker-compose.yml` locally.
+6. **Enable pgvector** (one-time): open the `creditwise-db` database in the Render dashboard →
+   copy the provided **PSQL Command**, run it in a terminal, then run:
+   ```sql
+   CREATE EXTENSION vector;
+   ```
+7. **Seed the card knowledge base** (one-time, or whenever `cards.json` changes): open the
+   `creditwise-backend` service in the dashboard → **Shell** tab → run:
+   ```bash
+   python -m app.seed.seed_cards
+   ```
+8. **Verify**: open the frontend's URL, start a conversation, confirm a reply streams back; log
+   into `/admin/login` with the seeded admin credentials and confirm the dashboard loads.
+
+**Free-tier notes**: the database expires 30 days after creation (recreate + re-seed when it
+does — fine for a learning/demo deployment, not for anything meant to stay up); both web
+services spin down after 15 minutes idle and take ~30–60s to wake on the next request.
 
 ## Notes on scale
 

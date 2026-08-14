@@ -54,12 +54,16 @@ export default function Chat() {
           <button
             className={mode === "text" ? "mode-toggle__btn mode-toggle__btn--active" : "mode-toggle__btn"}
             onClick={() => setMode("text")}
+            role="tab"
+            aria-selected={mode === "text"}
           >
             Text
           </button>
           <button
             className={mode === "voice" ? "mode-toggle__btn mode-toggle__btn--active" : "mode-toggle__btn"}
             onClick={() => setMode("voice")}
+            role="tab"
+            aria-selected={mode === "voice"}
           >
             Voice
           </button>
@@ -75,9 +79,22 @@ export default function Chat() {
       {voice.error && <div className="banner banner--error">{voice.error}</div>}
       {ended && <div className="banner banner--info">This conversation has ended. Refresh to start a new one.</div>}
 
-      <div className="chat-window">
+      <div className="chat-window" aria-live="polite">
+        {!conversationId && !initError && (
+          <div className="chat-window__status">
+            <span className="spinner" aria-hidden />
+            Starting your conversation…
+          </div>
+        )}
+        {conversationId && mode === "text" && messages.length === 0 && (
+          <div className="chat-window__status chat-window__status--muted">
+            Ask about rewards, fees, or travel perks to get started.
+          </div>
+        )}
         {mode === "text"
-          ? messages.map((m) => <MessageBubble key={m.id} message={m} />)
+          ? messages.map((m, i) => (
+              <MessageBubble key={m.id} message={m} pending={isStreaming && i === messages.length - 1} />
+            ))
           : voice.transcript.map((t, i) => (
               <MessageBubble
                 key={i}

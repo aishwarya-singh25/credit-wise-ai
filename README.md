@@ -13,12 +13,14 @@ backend/    FastAPI (Python, async) — RAG, conversation agent, guardrails, jud
 docker-compose.yml   Postgres (pgvector) + backend + frontend, for local dev
 ```
 
-- **Chat agent**: Anthropic Claude, grounded on cards retrieved from a pgvector similarity
-  search over `card_chunks` (see `backend/app/agent/orchestrator.py`).
+- **Chat agent**: OpenAI `gpt-4o-mini` (cost-optimized — see `DECISIONS.md` §10), grounded on
+  cards retrieved from a pgvector similarity search over `card_chunks`
+  (see `backend/app/agent/orchestrator.py`).
 - **Guardrails**: server-side turn-limit cap (20 exchanges, `app/guardrails/turn_limit.py`),
   input harmful-content classifier (`app/guardrails/input_filter.py`), and an output
   groundedness verifier that checks the agent's reply against the retrieved knowledge
-  (`app/guardrails/output_verifier.py`).
+  (`app/guardrails/output_verifier.py`). These run on Anthropic Claude, with an automatic
+  fallback to OpenAI `gpt-4o-mini` if Anthropic is unavailable (see `DECISIONS.md` §11).
 - **Voice**: streaming WebSocket pipeline — client streams mic PCM audio, backend VAD detects
   end-of-utterance, Whisper transcribes, the reply streams back as sentence-chunked
   ElevenLabs TTS audio (`app/voice/`).
@@ -28,15 +30,22 @@ docker-compose.yml   Postgres (pgvector) + backend + frontend, for local dev
   view showing the transcript, which knowledge snippets answered each message, guardrail
   events, and the judge's score + reasoning.
 
+See `DECISIONS.md` for the reasoning behind these choices, and `PROGRESS.md` for current
+status and known next steps.
+
 ## Prerequisites
 
-- Docker + Docker Compose
-- API keys: [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/)
-  (embeddings + Whisper STT), [ElevenLabs](https://elevenlabs.io/) (TTS)
+- Docker + Docker Compose (or a local Postgres with the `vector` extension — see "Local dev
+  without Docker" below)
+- Python 3.11+ for the backend
+- Node.js for the frontend
+- API keys: [Anthropic](https://console.anthropic.com/) (optional — guardrails/judge fall back
+  to OpenAI if omitted), [OpenAI](https://platform.openai.com/) (required — chat agent,
+  embeddings, Whisper STT), [ElevenLabs](https://elevenlabs.io/) (TTS)
 
-## Setup
+## Setup (Docker Compose — recommended)
 
-1. Copy the env template and fill in your API keys:
+1. Copy the env template and fill in your API keys, from the **repo root**:
    ```bash
    cp .env.example .env
    ```
@@ -56,23 +65,58 @@ docker-compose.yml   Postgres (pgvector) + backend + frontend, for local dev
    - Admin dashboard: http://localhost:5173/admin/login (credentials from `.env`:
      `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD`)
 
-## Running without Docker
+## Local dev without Docker (backend + frontend run directly, Postgres via Docker)
 
+This is the workflow for actively developing the backend/frontend with fast reload, while
+still using Docker just for Postgres (compiling the `pgvector` extension natively is a much
+bigger hassle than running one container).
+
+**1. Start Postgres only:**
 ```bash
-# Backend
+docker compose up -d db
+```
+
+**2. Create and activate a venv for the backend** (from `backend/`; `--prompt creditwise` just
+sets a friendlier name in your shell prompt — the venv itself lives in the already-gitignored
+`.venv/`):
+```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python3.11 -m venv --prompt creditwise .venv
+source .venv/bin/activate
+pip install --upgrade pip
 pip install -r requirements.txt
-# Point DATABASE_URL at a local Postgres with the `vector` extension available.
+```
+Next time, skip straight to `source .venv/bin/activate` — no need to recreate it.
+
+**3. Run migrations and seed the database** (`.env` must exist at the repo root — see Setup
+step 1 above; `Settings` finds it there automatically regardless of which directory you run
+commands from):
+```bash
 alembic upgrade head
 python -m app.seed.seed_cards
-uvicorn app.main:app --reload
+```
+`alembic upgrade head` only needs re-running when the schema changes (new migration files).
+`python -m app.seed.seed_cards` is safe to re-run any time — it wipes and reloads the card data
+idempotently.
 
-# Frontend
+**4. Run the backend and frontend, each in their own terminal:**
+
+Terminal A — backend:
+```bash
+cd backend
+source .venv/bin/activate
+uvicorn app.main:app --reload
+```
+
+Terminal B — frontend:
+```bash
 cd frontend
 npm install
 npm run dev
 ```
+
+Then open http://localhost:5173. Full running stack = Postgres (Docker, detached) + backend
+(`uvicorn`, Terminal A) + frontend (`npm run dev`, Terminal B).
 
 ## Tests
 

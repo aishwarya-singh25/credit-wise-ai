@@ -5,13 +5,22 @@ imports `settings` instead of calling `os.environ` directly, which makes the
 app easy to reconfigure per-environment (local, docker, staging, prod).
 """
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Anchored to this file's location (repo_root/backend/app/core/config.py),
+# not to the process's working directory. A relative "env_file" path is
+# resolved against cwd, which silently breaks (falls back to defaults, no
+# error) whenever a command is run from anywhere other than the repo root —
+# e.g. `uvicorn app.main:app` or `alembic upgrade head` run from `backend/`,
+# which is the normal way to run them, while `.env` lives at the repo root.
+_REPO_ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_REPO_ROOT_ENV_FILE, extra="ignore")
 
     # --- App ---
     app_env: Literal["local", "docker", "production"] = "local"

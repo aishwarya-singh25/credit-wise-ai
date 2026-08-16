@@ -34,6 +34,10 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a full technical walkthrough (syste
 the text/voice turn pipelines, and the data model, with diagrams), `DECISIONS.md` for the
 reasoning behind these choices, and `PROGRESS.md` for current status and known next steps.
 
+[Claude Artifact](https://claude.ai/code/artifact/29cfa694-8e87-4221-88cf-bcf1039afd94?via=auto_preview) 
+<img width="777" height="318" alt="image" src="https://github.com/user-attachments/assets/4e1693f9-10dd-46de-aba0-52c94d3fa068" />
+
+
 ## Prerequisites
 
 - Docker + Docker Compose (or a local Postgres with the `vector` extension — see "Local dev
